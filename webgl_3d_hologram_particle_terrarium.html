@@ -1,0 +1,1479 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WebGL 2.0 실시간 3D 홀로그램·파티클 테라리움</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050811;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #e2e8f0;
+    }
+    #gl-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+      cursor: grab;
+    }
+    #gl-canvas:active {
+      cursor: grabbing;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom sleek range slider */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.8);
+      cursor: pointer;
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.18);
+      background: #7dd3fc;
+    }
+    /* Custom scrollbar for control panel on mobile */
+    .panel-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .panel-scroll::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.3);
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="relative">
+  <!-- Main WebGL2 Viewport Canvas -->
+  <canvas id="gl-canvas"></canvas>
+
+  <!-- Top-Left Project Header & Pipeline Telemetry HUD -->
+  <div class="fixed top-4 left-4 z-10 flex flex-col gap-2.5 max-w-[calc(100vw-2rem)] sm:max-w-md pointer-events-none">
+    <div class="bg-slate-950/75 backdrop-blur-md border border-slate-700/60 rounded-2xl p-3.5 sm:p-4 shadow-2xl pointer-events-auto">
+      <div class="flex items-center gap-2 mb-1">
+        <span class="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_8px_#22d3ee]"></span>
+        <span class="text-[11px] font-semibold tracking-wider uppercase text-cyan-400 mono">Computer Graphics Project · WebGL 2.0</span>
+      </div>
+      <h1 class="text-base sm:text-lg font-bold text-white leading-snug">
+        3D 홀로그램·파티클 인터랙티브 테라리움
+      </h1>
+      <p class="text-xs text-slate-400 mt-1 leading-relaxed">
+        순수 WebGL 2.0 &amp; GLSL ES 3.00 파이프라인 · 절차적 메시 · Blinn-Phong 조명 · Fresnel 유리 블렌딩
+      </p>
+
+      <!-- Real-Time GPU / Render Telemetry -->
+      <div class="grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t border-slate-800/90 text-center mono">
+        <div class="bg-slate-900/80 rounded-xl py-1.5 px-2 border border-slate-800">
+          <div class="text-[10px] text-slate-400">FPS</div>
+          <div id="hud-fps" class="text-xs sm:text-sm font-semibold text-emerald-400">60</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl py-1.5 px-2 border border-slate-800">
+          <div class="text-[10px] text-slate-400">VERTICES</div>
+          <div id="hud-verts" class="text-xs sm:text-sm font-semibold text-sky-300">0</div>
+        </div>
+        <div class="bg-slate-900/80 rounded-xl py-1.5 px-2 border border-slate-800">
+          <div class="text-[10px] text-slate-400">DRAW CALLS</div>
+          <div id="hud-draws" class="text-xs sm:text-sm font-semibold text-amber-300">0</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toggle Control Panel Button (Mobile & Desktop) -->
+  <button
+    id="toggle-panel-btn"
+    type="button"
+    class="fixed top-4 right-4 z-20 bg-slate-950/80 hover:bg-slate-900 text-slate-100 border border-slate-700/70 backdrop-blur-md rounded-xl px-3.5 py-2 text-xs font-semibold shadow-xl flex items-center gap-2 transition active:scale-95"
+    aria-label="제어 패널 열기/닫기"
+  >
+    <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+    </svg>
+    <span id="toggle-panel-label">셰이더 제어</span>
+  </button>
+
+  <!-- Right-Side Shader & Uniform Control Panel -->
+  <aside
+    id="control-panel"
+    class="fixed top-16 right-4 z-10 w-[calc(100vw-2rem)] sm:w-80 max-h-[calc(100vh-5.5rem)] overflow-y-auto panel-scroll bg-slate-950/80 backdrop-blur-xl border border-slate-700/60 rounded-2xl p-4 shadow-2xl transition-all duration-300"
+  >
+    <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-slate-800">
+      <span class="text-xs font-bold uppercase tracking-wider text-slate-300">GLSL Uniform 실시간 제어</span>
+      <span class="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 mono">GLSL ES 3.00</span>
+    </div>
+
+    <!-- 1. Point Light Color Presets & Custom Picker -->
+    <div class="mb-4">
+      <div class="flex items-center justify-between mb-2">
+        <label class="text-xs font-medium text-slate-300">내부 발광원 색상 (<code class="text-cyan-300 mono text-[11px]">u_pointColor</code>)</label>
+        <input
+          id="light-color-picker"
+          type="color"
+          value="#22d3ee"
+          class="w-6 h-6 rounded-lg bg-transparent border border-slate-600 cursor-pointer"
+          title="사용자 지정 광원 색상"
+        />
+      </div>
+      <div class="grid grid-cols-4 gap-1.5">
+        <button type="button" data-color="#22d3ee" class="preset-btn py-1.5 px-1 rounded-xl text-[11px] font-medium bg-cyan-500/20 border border-cyan-400/60 text-cyan-200 hover:bg-cyan-500/30 transition">
+          시안
+        </button>
+        <button type="button" data-color="#34d399" class="preset-btn py-1.5 px-1 rounded-xl text-[11px] font-medium bg-slate-800/80 border border-slate-700 text-slate-300 hover:bg-emerald-500/20 hover:border-emerald-400/50 transition">
+          에메랄드
+        </button>
+        <button type="button" data-color="#c084fc" class="preset-btn py-1.5 px-1 rounded-xl text-[11px] font-medium bg-slate-800/80 border border-slate-700 text-slate-300 hover:bg-purple-500/20 hover:border-purple-400/50 transition">
+          자수정
+        </button>
+        <button type="button" data-color="#fbbf24" class="preset-btn py-1.5 px-1 rounded-xl text-[11px] font-medium bg-slate-800/80 border border-slate-700 text-slate-300 hover:bg-amber-500/20 hover:border-amber-400/50 transition">
+          앰버골드
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. Point Light Intensity -->
+    <div class="mb-4">
+      <div class="flex justify-between text-xs mb-1.5">
+        <span class="text-slate-300">조명 강도 (<code class="text-cyan-300 mono text-[11px]">u_lightIntensity</code>)</span>
+        <span id="val-intensity" class="mono text-cyan-300 font-semibold">1.60</span>
+      </div>
+      <input id="slider-intensity" type="range" min="0.2" max="3.2" step="0.05" value="1.6" />
+    </div>
+
+    <!-- 3. Particle Density / Count -->
+    <div class="mb-4">
+      <div class="flex justify-between text-xs mb-1.5">
+        <span class="text-slate-300">파티클 밀도 (<code class="text-cyan-300 mono text-[11px]">gl.POINTS</code>)</span>
+        <span id="val-particles" class="mono text-cyan-300 font-semibold">420</span>
+      </div>
+      <input id="slider-particles" type="range" min="50" max="900" step="10" value="420" />
+    </div>
+
+    <!-- 4. Glass Fresnel / Opacity -->
+    <div class="mb-4">
+      <div class="flex justify-between text-xs mb-1.5">
+        <span class="text-slate-300">유리 프레넬 반사 (<code class="text-cyan-300 mono text-[11px]">u_fresnelPower</code>)</span>
+        <span id="val-fresnel" class="mono text-cyan-300 font-semibold">1.00</span>
+      </div>
+      <input id="slider-fresnel" type="range" min="0.15" max="2.0" step="0.05" value="1.0" />
+    </div>
+
+    <!-- 5. Render Mode Toggles -->
+    <div class="space-y-2 pt-2 border-t border-slate-800">
+      <label class="flex items-center justify-between p-2 rounded-xl bg-slate-900/70 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+        <span class="text-xs text-slate-200 font-medium">와이어프레임 메시 검사 (<code class="text-amber-300 mono text-[11px]">gl.LINES</code>)</span>
+        <input id="check-wireframe" type="checkbox" class="w-4 h-4 accent-cyan-400 rounded cursor-pointer" />
+      </label>
+
+      <label class="flex items-center justify-between p-2 rounded-xl bg-slate-900/70 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+        <span class="text-xs text-slate-200 font-medium">카메라 자동 공전 (Orbit Auto)</span>
+        <input id="check-autorotate" type="checkbox" checked class="w-4 h-4 accent-cyan-400 rounded cursor-pointer" />
+      </label>
+    </div>
+
+    <!-- 6. Camera Reset & Interaction Guide -->
+    <div class="mt-3 pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
+      <span class="text-[11px] text-slate-400">드래그: 회전 · 휠: 줌</span>
+      <button
+        id="btn-reset-cam"
+        type="button"
+        class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 transition active:scale-95"
+      >
+        시점 초기화
+      </button>
+    </div>
+  </aside>
+
+  <!-- Error Message Toast (Replaces alert()) -->
+  <div id="error-box" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-6">
+    <div class="max-w-md w-full bg-slate-900 border border-rose-500/50 rounded-2xl p-6 text-center shadow-2xl">
+      <h2 class="text-lg font-bold text-rose-400 mb-2">WebGL 2.0 초기화 오류</h2>
+      <p id="error-msg" class="text-sm text-slate-300 leading-relaxed"></p>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * ============================================================================
+     * 1. 수학 및 3D 행렬 유틸리티 (Column-Major Mat4 & Vec3)
+     *    - WebGL / GLSL 표준에 맞춘 열 우선(Column-Major) 4x4 행렬 연산
+     * ============================================================================
+     */
+    const Vec3 = {
+      create(x = 0, y = 0, z = 0) {
+        return new Float32Array([x, y, z]);
+      },
+      sub(out, a, b) {
+        out[0] = a[0] - b[0];
+        out[1] = a[1] - b[1];
+        out[2] = a[2] - b[2];
+        return out;
+      },
+      cross(out, a, b) {
+        const ax = a[0], ay = a[1], az = a[2];
+        const bx = b[0], by = b[1], bz = b[2];
+        out[0] = ay * bz - az * by;
+        out[1] = az * bx - ax * bz;
+        out[2] = ax * by - ay * bx;
+        return out;
+      },
+      normalize(out, a) {
+        const len = Math.hypot(a[0], a[1], a[2]);
+        if (len > 1e-6) {
+          out[0] = a[0] / len;
+          out[1] = a[1] / len;
+          out[2] = a[2] / len;
+        }
+        return out;
+      },
+      dot(a, b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      }
+    };
+
+    const Mat4 = {
+      create() {
+        const out = new Float32Array(16);
+        out[0] = 1; out[5] = 1; out[10] = 1; out[15] = 1;
+        return out;
+      },
+      identity(out) {
+        out.fill(0);
+        out[0] = 1; out[5] = 1; out[10] = 1; out[15] = 1;
+        return out;
+      },
+      multiply(out, a, b) {
+        const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
+        const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+        const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+        const a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
+
+        let b0 = b[0], b1 = b[1], b2 = b[2], b3 = b[3];
+        out[0] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+        out[1] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+        out[2] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+        out[3] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+
+        b0 = b[4]; b1 = b[5]; b2 = b[6]; b3 = b[7];
+        out[4] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+        out[5] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+        out[6] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+        out[7] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+
+        b0 = b[8]; b1 = b[9]; b2 = b[10]; b3 = b[11];
+        out[8] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+        out[9] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+        out[10] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+        out[11] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+
+        b0 = b[12]; b1 = b[13]; b2 = b[14]; b3 = b[15];
+        out[12] = b0 * a00 + b1 * a10 + b2 * a20 + b3 * a30;
+        out[13] = b0 * a01 + b1 * a11 + b2 * a21 + b3 * a31;
+        out[14] = b0 * a02 + b1 * a12 + b2 * a22 + b3 * a32;
+        out[15] = b0 * a03 + b1 * a13 + b2 * a23 + b3 * a33;
+        return out;
+      },
+      perspective(out, fovy, aspect, near, far) {
+        const f = 1.0 / Math.tan(fovy / 2);
+        const nf = 1 / (near - far);
+        out.fill(0);
+        out[0] = f / aspect;
+        out[5] = f;
+        out[10] = (far + near) * nf;
+        out[11] = -1;
+        out[14] = 2 * far * near * nf;
+        return out;
+      },
+      lookAt(out, eye, center, up) {
+        const z = Vec3.create();
+        const x = Vec3.create();
+        const y = Vec3.create();
+
+        Vec3.sub(z, eye, center);
+        Vec3.normalize(z, z);
+        Vec3.cross(x, up, z);
+        Vec3.normalize(x, x);
+        Vec3.cross(y, z, x);
+
+        out[0] = x[0]; out[1] = y[0]; out[2] = z[0]; out[3] = 0;
+        out[4] = x[1]; out[5] = y[1]; out[6] = z[1]; out[7] = 0;
+        out[8] = x[2]; out[9] = y[2]; out[10] = z[2]; out[11] = 0;
+        out[12] = -Vec3.dot(x, eye);
+        out[13] = -Vec3.dot(y, eye);
+        out[14] = -Vec3.dot(z, eye);
+        out[15] = 1;
+        return out;
+      },
+      translate(out, a, v) {
+        const x = v[0], y = v[1], z = v[2];
+        out.set(a);
+        out[12] = a[0] * x + a[4] * y + a[8] * z + a[12];
+        out[13] = a[1] * x + a[5] * y + a[9] * z + a[13];
+        out[14] = a[2] * x + a[6] * y + a[10] * z + a[14];
+        out[15] = a[3] * x + a[7] * y + a[11] * z + a[15];
+        return out;
+      },
+      rotateY(out, a, rad) {
+        const s = Math.sin(rad), c = Math.cos(rad);
+        const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
+        const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+        out.set(a);
+        out[0] = a00 * c - a20 * s;
+        out[1] = a01 * c - a21 * s;
+        out[2] = a02 * c - a22 * s;
+        out[3] = a03 * c - a23 * s;
+        out[8] = a00 * s + a20 * c;
+        out[9] = a01 * s + a21 * c;
+        out[10] = a02 * s + a22 * c;
+        out[11] = a03 * s + a23 * c;
+        return out;
+      },
+      rotateX(out, a, rad) {
+        const s = Math.sin(rad), c = Math.cos(rad);
+        const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
+        const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
+        out.set(a);
+        out[4] = a10 * c + a20 * s;
+        out[5] = a11 * c + a21 * s;
+        out[6] = a12 * c + a22 * s;
+        out[7] = a13 * c + a23 * s;
+        out[8] = a20 * c - a10 * s;
+        out[9] = a21 * c - a11 * s;
+        out[10] = a22 * c - a12 * s;
+        out[11] = a23 * c - a13 * s;
+        return out;
+      },
+      scale(out, a, v) {
+        const x = v[0], y = v[1], z = v[2];
+        out[0] = a[0] * x; out[1] = a[1] * x; out[2] = a[2] * x; out[3] = a[3] * x;
+        out[4] = a[4] * y; out[5] = a[5] * y; out[6] = a[6] * y; out[7] = a[7] * y;
+        out[8] = a[8] * z; out[9] = a[9] * z; out[10] = a[10] * z; out[11] = a[11] * z;
+        out[12] = a[12]; out[13] = a[13]; out[14] = a[14]; out[15] = a[15];
+        return out;
+      }
+    };
+
+    /**
+     * ============================================================================
+     * 2. GLSL ES 3.00 셰이더 소스 정의
+     *    - main.vert / main.frag : 지형 및 크리스탈 메시용 Blinn-Phong 셰이더
+     *    - glass.vert / glass.frag : 프레넬(Fresnel) 반사 및 하이라이트 유리 셰이더
+     *    - particle.vert / particle.frag : 포인트 스프라이트 홀로그램 파티클 셰이더
+     *    - line.vert / line.frag : 유리 프레임 엣지 및 와이어프레임 검사 셰이더
+     * ============================================================================
+     */
+
+    // [1] 불투명 지형 및 결정체 셰이더 (main.vert / main.frag)
+    const MAIN_VERT = `#version 300 es
+      precision highp float;
+
+      layout(location = 0) in vec3 a_position;
+      layout(location = 1) in vec3 a_normal;
+      layout(location = 2) in vec3 a_color;
+
+      uniform mat4 u_model;
+      uniform mat4 u_view;
+      uniform mat4 u_projection;
+
+      out vec3 v_worldPos;
+      out vec3 v_normal;
+      out vec3 v_color;
+
+      void main() {
+        vec4 worldPos = u_model * vec4(a_position, 1.0);
+        v_worldPos = worldPos.xyz;
+        // 균등 스케일 또는 회전 변환에 대한 법선 월드 공간 변환
+        v_normal = normalize(mat3(u_model) * a_normal);
+        v_color = a_color;
+        gl_Position = u_projection * u_view * worldPos;
+      }
+    `;
+
+    const MAIN_FRAG = `#version 300 es
+      precision highp float;
+
+      in vec3 v_worldPos;
+      in vec3 v_normal;
+      in vec3 v_color;
+
+      uniform vec3 u_cameraPos;
+      uniform vec3 u_dirLightDir;
+      uniform vec3 u_dirLightColor;
+      uniform vec3 u_pointLightPos;
+      uniform vec3 u_pointColor;
+      uniform float u_lightIntensity;
+      uniform float u_emissiveBoost;
+
+      out vec4 outColor;
+
+      void main() {
+        vec3 N = normalize(v_normal);
+        vec3 V = normalize(u_cameraPos - v_worldPos);
+
+        // 1. 환경광 (Ambient) + 반구 스카이 라이트 근사
+        float hemi = 0.5 + 0.5 * N.y;
+        vec3 ambient = mix(vec3(0.05, 0.07, 0.12), vec3(0.14, 0.19, 0.28), hemi) * v_color;
+
+        // 2. 주광원 (Directional Light - Blinn-Phong)
+        vec3 L_dir = normalize(u_dirLightDir);
+        float diffDir = max(dot(N, L_dir), 0.0);
+        vec3 H_dir = normalize(L_dir + V);
+        float specDir = pow(max(dot(N, H_dir), 0.0), 48.0);
+        vec3 dirContrib = (diffDir * v_color + specDir * vec3(0.35)) * u_dirLightColor;
+
+        // 3. 내부 결정체 점광원 (Point Light - 거리 감쇠 포함)
+        vec3 toPoint = u_pointLightPos - v_worldPos;
+        float dist = length(toPoint);
+        vec3 L_pt = toPoint / max(dist, 0.0001);
+        float attenuation = 1.0 / (1.0 + 0.45 * dist + 0.35 * dist * dist);
+
+        float diffPt = max(dot(N, L_pt), 0.0);
+        vec3 H_pt = normalize(L_pt + V);
+        float specPt = pow(max(dot(N, H_pt), 0.0), 64.0);
+        vec3 pointContrib = (diffPt * v_color * 1.4 + specPt * 0.9) * u_pointColor * u_lightIntensity * attenuation;
+
+        // 결정체 자체 발광(Emissive) 및 내부 산란 효과
+        vec3 emissive = u_pointColor * u_emissiveBoost * (0.65 + 0.35 * abs(N.y));
+
+        vec3 color = ambient + dirContrib + pointContrib + emissive;
+
+        // 간단한 Reinhard 톤 매핑 & 감마 보정
+        color = color / (color + vec3(1.0));
+        color = pow(color, vec3(1.0 / 2.2));
+
+        outColor = vec4(color, 1.0);
+      }
+    `;
+
+    // [2] 반투명 다면체 유리 케이스 셰이더 (glass.vert / glass.frag)
+    const GLASS_VERT = `#version 300 es
+      precision highp float;
+
+      layout(location = 0) in vec3 a_position;
+      layout(location = 1) in vec3 a_normal;
+
+      uniform mat4 u_model;
+      uniform mat4 u_view;
+      uniform mat4 u_projection;
+
+      out vec3 v_worldPos;
+      out vec3 v_normal;
+
+      void main() {
+        vec4 worldPos = u_model * vec4(a_position, 1.0);
+        v_worldPos = worldPos.xyz;
+        v_normal = normalize(mat3(u_model) * a_normal);
+        gl_Position = u_projection * u_view * worldPos;
+      }
+    `;
+
+    const GLASS_FRAG = `#version 300 es
+      precision highp float;
+
+      in vec3 v_worldPos;
+      in vec3 v_normal;
+
+      uniform vec3 u_cameraPos;
+      uniform vec3 u_dirLightDir;
+      uniform vec3 u_pointLightPos;
+      uniform vec3 u_pointColor;
+      uniform float u_lightIntensity;
+      uniform float u_fresnelPower;
+      uniform float u_faceFlip;
+
+      out vec4 outColor;
+
+      void main() {
+        vec3 N = normalize(v_normal) * u_faceFlip;
+        vec3 V = normalize(u_cameraPos - v_worldPos);
+
+        // 프레넬 항 (Schlick 근사 변형): 시선과 법선이 수직에 가까울수록 유리 반사 강함
+        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndotv, 2.4) * u_fresnelPower;
+
+        // 주광원 유리 스페큘러 반사광
+        vec3 L_dir = normalize(u_dirLightDir);
+        vec3 H_dir = normalize(L_dir + V);
+        float specDir = pow(max(dot(N, H_dir), 0.0), 120.0) * 0.95;
+
+        // 내부 결정체 점광원의 유리 굴절/반사 하이라이트
+        vec3 L_pt = normalize(u_pointLightPos - v_worldPos);
+        vec3 H_pt = normalize(L_pt + V);
+        float specPt = pow(max(dot(N, H_pt), 0.0), 40.0) * 0.55 * u_lightIntensity;
+
+        vec3 baseTint = mix(vec3(0.55, 0.82, 0.98), u_pointColor, 0.35);
+        vec3 finalColor = baseTint * (0.12 + fresnel * 1.15)
+                        + vec3(1.0) * specDir
+                        + u_pointColor * specPt;
+
+        float alpha = clamp(0.05 + fresnel * 0.58 + (specDir + specPt) * 0.45, 0.04, 0.78);
+        outColor = vec4(finalColor, alpha);
+      }
+    `;
+
+    // [3] 부유하는 홀로그램 파티클 셰이더 (particle.vert / particle.frag)
+    const PARTICLE_VERT = `#version 300 es
+      precision highp float;
+
+      layout(location = 0) in vec3 a_seedPos;   // 초기 기준 위치
+      layout(location = 1) in vec3 a_orbitData; // x: 반경, y: 속도, z: 위상
+
+      uniform mat4 u_view;
+      uniform mat4 u_projection;
+      uniform float u_time;
+      uniform float u_pixelRatio;
+
+      out float v_alpha;
+      out float v_phase;
+
+      void main() {
+        float radius = a_orbitData.x;
+        float speed  = a_orbitData.y;
+        float phase  = a_orbitData.z;
+
+        // 시간에 따른 나선형 부유 및 공전 궤적 계산
+        float angle = u_time * speed + phase;
+        float yOffset = sin(u_time * (speed * 1.3) + phase * 2.0) * 0.28;
+
+        vec3 pos = vec3(
+          a_seedPos.x * 0.35 + cos(angle) * radius,
+          a_seedPos.y + yOffset,
+          a_seedPos.z * 0.35 + sin(angle) * radius
+        );
+
+        vec4 viewPos = u_view * vec4(pos, 1.0);
+        gl_Position = u_projection * viewPos;
+
+        // 거리에 따른 포인트 스프라이트 크기 원근 감쇠
+        float dist = max(-viewPos.z, 0.5);
+        float pulse = 0.75 + 0.35 * sin(u_time * 3.0 + phase * 4.0);
+        gl_PointSize = clamp((26.0 * pulse * u_pixelRatio) / dist, 2.0, 28.0);
+
+        v_alpha = 0.45 + 0.55 * sin(u_time * 2.2 + phase * 3.14);
+        v_phase = phase;
+      }
+    `;
+
+    const PARTICLE_FRAG = `#version 300 es
+      precision highp float;
+
+      in float v_alpha;
+      in float v_phase;
+
+      uniform vec3 u_pointColor;
+      uniform float u_lightIntensity;
+
+      out vec4 outColor;
+
+      void main() {
+        // gl_PointCoord (0..1) 중심 기준 방사형 소프트 글로우
+        vec2 cxy = 2.0 * gl_PointCoord - 1.0;
+        float r2 = dot(cxy, cxy);
+        if (r2 > 1.0) discard;
+
+        float core = exp(-r2 * 5.5);
+        float halo = pow(1.0 - r2, 2.0) * 0.65;
+        float glow = core + halo;
+
+        vec3 color = mix(u_pointColor, vec3(1.0, 0.98, 0.95), core * 0.75);
+        float alpha = glow * v_alpha * clamp(u_lightIntensity * 0.75, 0.35, 1.3);
+
+        outColor = vec4(color * glow * 1.35, alpha);
+      }
+    `;
+
+    // [4] 엣지 프레임 및 와이어프레임 검사 셰이더 (line.vert / line.frag)
+    const LINE_VERT = `#version 300 es
+      precision highp float;
+
+      layout(location = 0) in vec3 a_position;
+
+      uniform mat4 u_model;
+      uniform mat4 u_view;
+      uniform mat4 u_projection;
+
+      void main() {
+        gl_Position = u_projection * u_view * u_model * vec4(a_position, 1.0);
+      }
+    `;
+
+    const LINE_FRAG = `#version 300 es
+      precision highp float;
+
+      uniform vec4 u_lineColor;
+      out vec4 outColor;
+
+      void main() {
+        outColor = u_lineColor;
+      }
+    `;
+
+    /**
+     * ============================================================================
+     * 3. 절차적(Procedural) 3D 기하 메시 생성기
+     *    - 다면체 유리 테라리움 (Icosahedron / Truncated Geodesic Dome)
+     *    - 테라리움 내부 섬 지형 (고도/경사 기반 이끼·암석·모래 정점 컬러 및 법선)
+     *    - 부유하는 결정체 (Faceted Crystal Octahedron/Prism)
+     * ============================================================================
+     */
+
+    // 3-1. 다면체 유리 케이스 생성 (Flat-shaded 정다면체 기반 유리 돔)
+    function createTerrariumGlassGeometry(radius = 2.15) {
+      const t = (1 + Math.sqrt(5)) / 2;
+      const rawVerts = [
+        [-1,  t,  0], [ 1,  t,  0], [-1, -t,  0], [ 1, -t,  0],
+        [ 0, -1,  t], [ 0,  1,  t], [ 0, -1, -t], [ 0,  1, -t],
+        [ t,  0, -1], [ t,  0,  1], [-t,  0, -1], [-t,  0,  1]
+      ].map(v => {
+        const len = Math.hypot(v[0], v[1], v[2]);
+        // 테라리움 바닥면 안정감을 위해 하단부를 살짝 평평하게 조정
+        let y = (v[1] / len) * radius;
+        if (y < -radius * 0.65) y = -radius * 0.68;
+        return [(v[0] / len) * radius, y, (v[2] / len) * radius];
+      });
+
+      const faces = [
+        [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+        [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+        [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+        [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]
+      ];
+
+      const positions = [];
+      const normals = [];
+      const linePositions = [];
+      const edgeSet = new Set();
+
+      for (const [i0, i1, i2] of faces) {
+        const p0 = rawVerts[i0];
+        const p1 = rawVerts[i1];
+        const p2 = rawVerts[i2];
+
+        // 면 법선 계산 (외향 법선 보장)
+        const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+        const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+        const n = Vec3.create();
+        Vec3.cross(n, e1, e2);
+        Vec3.normalize(n, n);
+
+        positions.push(...p0, ...p1, ...p2);
+        normals.push(...n, ...n, ...n);
+
+        // 중복 없는 엣지 라인 추출 (금속 프레임 렌더링용)
+        const pairs = [[i0, i1], [i1, i2], [i2, i0]];
+        for (const [a, b] of pairs) {
+          const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+          if (!edgeSet.has(key)) {
+            edgeSet.add(key);
+            linePositions.push(...rawVerts[a], ...rawVerts[b]);
+          }
+        }
+      }
+
+      return {
+        positions: new Float32Array(positions),
+        normals: new Float32Array(normals),
+        linePositions: new Float32Array(linePositions),
+        vertexCount: positions.length / 3,
+        lineVertexCount: linePositions.length / 3
+      };
+    }
+
+    // 3-2. 내부 절차적 지형(미니 언덕, 바위, 이끼 섬) 생성
+    function createProceduralTerrainGeometry(radius = 1.62, radialSegs = 44, ringSegs = 22) {
+      // 결정론적 의사 난수 + 다중 옥타브 삼각함수 노이즈
+      function heightFunc(x, z) {
+        const r = Math.hypot(x, z) / radius;
+        const edgeFalloff = Math.max(0, 1.0 - Math.pow(r, 2.6));
+        const n1 = Math.sin(x * 2.4 + 0.5) * Math.cos(z * 2.4 - 0.3) * 0.26;
+        const n2 = Math.sin(x * 5.2 - z * 4.1) * 0.11;
+        const n3 = Math.cos(x * 9.5 + z * 8.7) * 0.04;
+        const centralMound = Math.exp(-r * r * 3.2) * 0.35;
+        return -0.78 + (centralMound + n1 + n2 + n3 + 0.32) * edgeFalloff;
+      }
+
+      const gridVerts = [];
+      // 중심점 + 동심원 링 정점 생성
+      for (let r = 0; r <= ringSegs; r++) {
+        const tR = r / ringSegs;
+        const currR = tR * radius;
+        for (let s = 0; s <= radialSegs; s++) {
+          const theta = (s / radialSegs) * Math.PI * 2;
+          const x = Math.cos(theta) * currR;
+          const z = Math.sin(theta) * currR;
+          let y = heightFunc(x, z);
+
+          // 외곽 테두리는 받침대 아래로 깎아 입체 섬 형태 형성
+          if (r === ringSegs) {
+            y = -1.18;
+          } else if (r === ringSegs - 1) {
+            y -= 0.14;
+          }
+          gridVerts.push([x, y, z, tR]);
+        }
+      }
+
+      const stride = radialSegs + 1;
+      const positions = [];
+      const normals = [];
+      const colors = [];
+      const linePositions = [];
+
+      function pushTriangle(p0, p1, p2, isRim) {
+        const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+        const e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+        const n = Vec3.create();
+        Vec3.cross(n, e1, e2);
+        Vec3.normalize(n, n);
+
+        const triPts = [p0, p1, p2];
+        for (const p of triPts) {
+          positions.push(p[0], p[1], p[2]);
+          normals.push(n[0], n[1], n[2]);
+
+          // 고도와 경사도(법선 Y 성분)에 따른 생물군계(Biome) 정점 컬러링
+          let col;
+          if (isRim || p[1] < -0.82) {
+            // 어두운 현무암 지반
+            col = [0.16, 0.19, 0.25];
+          } else if (n[1] < 0.72) {
+            // 가파른 바위 절벽
+            col = [0.28, 0.32, 0.39];
+          } else if (p[1] > -0.46) {
+            // 중앙 발광 이끼 & 크리스탈 토양
+            col = [0.16, 0.56, 0.45];
+          } else {
+            // 부드러운 에메랄드 초원/모래 경계
+            col = [0.22, 0.45, 0.36];
+          }
+          colors.push(col[0], col[1], col[2]);
+        }
+
+        linePositions.push(
+          p0[0], p0[1], p0[2], p1[0], p1[1], p1[2],
+          p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]
+        );
+      }
+
+      for (let r = 0; r < ringSegs; r++) {
+        const isRim = r >= ringSegs - 2;
+        for (let s = 0; s < radialSegs; s++) {
+          const i0 = r * stride + s;
+          const i1 = i0 + 1;
+          const i2 = (r + 1) * stride + s;
+          const i3 = i2 + 1;
+
+          // 반시계 방향(CCW) 위쪽 향하는 삼각형 와인딩
+          pushTriangle(gridVerts[i0], gridVerts[i2], gridVerts[i1], isRim);
+          pushTriangle(gridVerts[i1], gridVerts[i2], gridVerts[i3], isRim);
+        }
+      }
+
+      return {
+        positions: new Float32Array(positions),
+        normals: new Float32Array(normals),
+        colors: new Float32Array(colors),
+        linePositions: new Float32Array(linePositions),
+        vertexCount: positions.length / 3,
+        lineVertexCount: linePositions.length / 3
+      };
+    }
+
+    // 3-3. 부유하는 결정체(Crystal) 메시 생성 (육각 쌍뿔 형태)
+    function createCrystalGeometry(radius = 0.34, height = 0.88, sides = 6) {
+      const top = [0, height * 0.55, 0];
+      const bottom = [0, -height * 0.45, 0];
+      const ring = [];
+
+      for (let i = 0; i < sides; i++) {
+        const angle = (i / sides) * Math.PI * 2;
+        const rJitter = radius * (i % 2 === 0 ? 1.05 : 0.92);
+        ring.push([
+          Math.cos(angle) * rJitter,
+          (i % 2 === 0 ? 0.04 : -0.04),
+          Math.sin(angle) * rJitter
+        ]);
+      }
+
+      const positions = [];
+      const normals = [];
+      const colors = [];
+      const linePositions = [];
+
+      function addFacet(a, b, c, shade) {
+        const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const n = Vec3.create();
+        Vec3.cross(n, e1, e2);
+        Vec3.normalize(n, n);
+
+        positions.push(...a, ...b, ...c);
+        normals.push(...n, ...n, ...n);
+        for (let k = 0; k < 3; k++) {
+          colors.push(shade, shade * 0.98, 1.0);
+        }
+        linePositions.push(...a, ...b, ...b, ...c, ...c, ...a);
+      }
+
+      for (let i = 0; i < sides; i++) {
+        const next = (i + 1) % sides;
+        // 상단 면 (CCW 외향)
+        addFacet(top, ring[next], ring[i], 0.92);
+        // 하단 면 (CCW 외향)
+        addFacet(bottom, ring[i], ring[next], 0.72);
+      }
+
+      return {
+        positions: new Float32Array(positions),
+        normals: new Float32Array(normals),
+        colors: new Float32Array(colors),
+        linePositions: new Float32Array(linePositions),
+        vertexCount: positions.length / 3,
+        lineVertexCount: linePositions.length / 3
+      };
+    }
+
+    // 3-4. 테라리움 내부 부유 파티클 시드 데이터 생성
+    function createParticleData(maxCount = 900) {
+      const seedPositions = new Float32Array(maxCount * 3);
+      const orbitData = new Float32Array(maxCount * 3);
+
+      for (let i = 0; i < maxCount; i++) {
+        // 구형 내부 공간에 고르게 분포
+        const u = Math.random();
+        const v = Math.random();
+        const theta = u * 2.0 * Math.PI;
+        const phi = Math.acos(2.0 * v - 1.0);
+        const r = 0.35 + Math.cbrt(Math.random()) * 1.15;
+
+        seedPositions[i * 3 + 0] = r * Math.sin(phi) * Math.cos(theta);
+        seedPositions[i * 3 + 1] = -0.35 + Math.random() * 1.55;
+        seedPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+
+        orbitData[i * 3 + 0] = 0.25 + Math.random() * 1.15; // 공전 반경
+        orbitData[i * 3 + 1] = (0.25 + Math.random() * 0.65) * (Math.random() < 0.5 ? 1 : -1); // 각속도
+        orbitData[i * 3 + 2] = Math.random() * Math.PI * 2; // 초기 위상
+      }
+
+      return { seedPositions, orbitData };
+    }
+
+    /**
+     * ============================================================================
+     * 4. WebGL 2.0 프로그램 컴파일 및 VAO/VBO 초기화
+     * ============================================================================
+     */
+    function showError(message) {
+      const box = document.getElementById('error-box');
+      const msg = document.getElementById('error-msg');
+      msg.textContent = message;
+      box.classList.remove('hidden');
+    }
+
+    function compileShader(gl, type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const info = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw new Error(`Shader Compile Error: ${info}`);
+      }
+      return shader;
+    }
+
+    function createProgram(gl, vertSrc, fragSrc) {
+      const vs = compileShader(gl, gl.VERTEX_SHADER, vertSrc);
+      const fs = compileShader(gl, gl.FRAGMENT_SHADER, fragSrc);
+      const prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        const info = gl.getProgramInfoLog(prog);
+        gl.deleteProgram(prog);
+        throw new Error(`Program Link Error: ${info}`);
+      }
+      return prog;
+    }
+
+    function createBuffer(gl, data) {
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      return buf;
+    }
+
+    function hexToRgbNormalized(hex) {
+      const clean = hex.replace('#', '');
+      const num = parseInt(clean, 16);
+      return [
+        ((num >> 16) & 255) / 255,
+        ((num >> 8) & 255) / 255,
+        (num & 255) / 255
+      ];
+    }
+
+    /**
+     * ============================================================================
+     * 5. 메인 애플리케이션 루프 및 인터랙션 바인딩
+     * ============================================================================
+     */
+    window.addEventListener('DOMContentLoaded', () => {
+      const canvas = document.getElementById('gl-canvas');
+      const gl = canvas.getContext('webgl2', {
+        antialias: true,
+        alpha: false,
+        powerPreference: 'high-performance'
+      });
+
+      if (!gl) {
+        showError('현재 브라우저 또는 GPU 환경에서 WebGL 2.0을 지원하지 않습니다.');
+        return;
+      }
+
+      let mainProg, glassProg, particleProg, lineProg;
+      try {
+        mainProg = createProgram(gl, MAIN_VERT, MAIN_FRAG);
+        glassProg = createProgram(gl, GLASS_VERT, GLASS_FRAG);
+        particleProg = createProgram(gl, PARTICLE_VERT, PARTICLE_FRAG);
+        lineProg = createProgram(gl, LINE_VERT, LINE_FRAG);
+      } catch (err) {
+        showError(err.message);
+        return;
+      }
+
+      // 5-1. 절차적 지오메트리 및 VAO 구성
+      const glassGeo = createTerrariumGlassGeometry(2.15);
+      const terrainGeo = createProceduralTerrainGeometry(1.62, 44, 22);
+      const crystalGeo = createCrystalGeometry(0.32, 0.85, 6);
+      const smallCrystalGeo = createCrystalGeometry(0.14, 0.38, 5);
+      const particleData = createParticleData(900);
+
+      // Terrain VAO
+      const terrainVAO = gl.createVertexArray();
+      gl.bindVertexArray(terrainVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, terrainGeo.positions));
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, terrainGeo.normals));
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, terrainGeo.colors));
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+
+      // Main Crystal VAO
+      const crystalVAO = gl.createVertexArray();
+      gl.bindVertexArray(crystalVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, crystalGeo.positions));
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, crystalGeo.normals));
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, crystalGeo.colors));
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+
+      // Orbiting Sub-Crystal VAO
+      const subCrystalVAO = gl.createVertexArray();
+      gl.bindVertexArray(subCrystalVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, smallCrystalGeo.positions));
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, smallCrystalGeo.normals));
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, smallCrystalGeo.colors));
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 0, 0);
+
+      // Glass Polyhedron VAO
+      const glassVAO = gl.createVertexArray();
+      gl.bindVertexArray(glassVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, glassGeo.positions));
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, glassGeo.normals));
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+
+      // Glass Edge Frame Line VAO
+      const glassLineVAO = gl.createVertexArray();
+      gl.bindVertexArray(glassLineVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, glassGeo.linePositions));
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+      // Terrain Wireframe VAO
+      const terrainLineVAO = gl.createVertexArray();
+      gl.bindVertexArray(terrainLineVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, terrainGeo.linePositions));
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+      // Crystal Wireframe VAO
+      const crystalLineVAO = gl.createVertexArray();
+      gl.bindVertexArray(crystalLineVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, crystalGeo.linePositions));
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+
+      // Particle System VAO
+      const particleVAO = gl.createVertexArray();
+      gl.bindVertexArray(particleVAO);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, particleData.seedPositions));
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, createBuffer(gl, particleData.orbitData));
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindVertexArray(null);
+
+      // 5-2. Uniform 위치 캐싱
+      const uMain = {
+        model: gl.getUniformLocation(mainProg, 'u_model'),
+        view: gl.getUniformLocation(mainProg, 'u_view'),
+        projection: gl.getUniformLocation(mainProg, 'u_projection'),
+        cameraPos: gl.getUniformLocation(mainProg, 'u_cameraPos'),
+        dirLightDir: gl.getUniformLocation(mainProg, 'u_dirLightDir'),
+        dirLightColor: gl.getUniformLocation(mainProg, 'u_dirLightColor'),
+        pointLightPos: gl.getUniformLocation(mainProg, 'u_pointLightPos'),
+        pointColor: gl.getUniformLocation(mainProg, 'u_pointColor'),
+        lightIntensity: gl.getUniformLocation(mainProg, 'u_lightIntensity'),
+        emissiveBoost: gl.getUniformLocation(mainProg, 'u_emissiveBoost')
+      };
+
+      const uGlass = {
+        model: gl.getUniformLocation(glassProg, 'u_model'),
+        view: gl.getUniformLocation(glassProg, 'u_view'),
+        projection: gl.getUniformLocation(glassProg, 'u_projection'),
+        cameraPos: gl.getUniformLocation(glassProg, 'u_cameraPos'),
+        dirLightDir: gl.getUniformLocation(glassProg, 'u_dirLightDir'),
+        pointLightPos: gl.getUniformLocation(glassProg, 'u_pointLightPos'),
+        pointColor: gl.getUniformLocation(glassProg, 'u_pointColor'),
+        lightIntensity: gl.getUniformLocation(glassProg, 'u_lightIntensity'),
+        fresnelPower: gl.getUniformLocation(glassProg, 'u_fresnelPower'),
+        faceFlip: gl.getUniformLocation(glassProg, 'u_faceFlip')
+      };
+
+      const uParticle = {
+        view: gl.getUniformLocation(particleProg, 'u_view'),
+        projection: gl.getUniformLocation(particleProg, 'u_projection'),
+        time: gl.getUniformLocation(particleProg, 'u_time'),
+        pixelRatio: gl.getUniformLocation(particleProg, 'u_pixelRatio'),
+        pointColor: gl.getUniformLocation(particleProg, 'u_pointColor'),
+        lightIntensity: gl.getUniformLocation(particleProg, 'u_lightIntensity')
+      };
+
+      const uLine = {
+        model: gl.getUniformLocation(lineProg, 'u_model'),
+        view: gl.getUniformLocation(lineProg, 'u_view'),
+        projection: gl.getUniformLocation(lineProg, 'u_projection'),
+        lineColor: gl.getUniformLocation(lineProg, 'u_lineColor')
+      };
+
+      // 5-3. 시뮬레이션 및 카메라 상태 객체
+      const state = {
+        pointColor: hexToRgbNormalized('#22d3ee'),
+        lightIntensity: 1.6,
+        particleCount: 420,
+        fresnelPower: 1.0,
+        wireframe: false,
+        autoRotate: true,
+        // Orbit 카메라 구면 좌표 (Spherical Coordinates)
+        camYaw: 0.55,
+        camPitch: 0.34,
+        camDist: 6.2,
+        targetYaw: 0.55,
+        targetPitch: 0.34,
+        targetDist: 6.2,
+        isDragging: false,
+        lastX: 0,
+        lastY: 0,
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2)
+      };
+
+      // 5-4. 반응형 캔버스 리사이즈 처리
+      function resizeCanvas() {
+        state.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+        const width = Math.floor(window.innerWidth * state.pixelRatio);
+        const height = Math.floor(window.innerHeight * state.pixelRatio);
+        if (canvas.width !== width || canvas.height !== height) {
+          canvas.width = width;
+          canvas.height = height;
+          gl.viewport(0, 0, width, height);
+        }
+      }
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      // 5-5. 마우스 & 터치 Orbit 카메라 컨트롤
+      canvas.addEventListener('pointerdown', (e) => {
+        state.isDragging = true;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!state.isDragging) return;
+        const dx = e.clientX - state.lastX;
+        const dy = e.clientY - state.lastY;
+        state.lastX = e.clientX;
+        state.lastY = e.clientY;
+
+        state.targetYaw -= dx * 0.0075;
+        state.targetPitch = Math.max(-1.25, Math.min(1.25, state.targetPitch + dy * 0.0075));
+      });
+
+      const endDrag = (e) => {
+        state.isDragging = false;
+        if (e.pointerId !== undefined && canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+      };
+      canvas.addEventListener('pointerup', endDrag);
+      canvas.addEventListener('pointercancel', endDrag);
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        state.targetDist = Math.max(3.4, Math.min(11.5, state.targetDist + e.deltaY * 0.0045));
+      }, { passive: false });
+
+      // 5-6. HTML5 UI 컨트롤과 WebGL Uniform 바인딩
+      const colorPicker = document.getElementById('light-color-picker');
+      const presetBtns = document.querySelectorAll('.preset-btn');
+      const sliderIntensity = document.getElementById('slider-intensity');
+      const sliderParticles = document.getElementById('slider-particles');
+      const sliderFresnel = document.getElementById('slider-fresnel');
+      const checkWireframe = document.getElementById('check-wireframe');
+      const checkAutoRotate = document.getElementById('check-autorotate');
+      const btnResetCam = document.getElementById('btn-reset-cam');
+      const togglePanelBtn = document.getElementById('toggle-panel-btn');
+      const controlPanel = document.getElementById('control-panel');
+
+      function applyColorHex(hex) {
+        colorPicker.value = hex;
+        state.pointColor = hexToRgbNormalized(hex);
+        presetBtns.forEach(btn => {
+          const active = btn.dataset.color.toLowerCase() === hex.toLowerCase();
+          btn.classList.toggle('border-cyan-400', active);
+          btn.classList.toggle('bg-slate-700', active);
+          btn.classList.toggle('text-white', active);
+        });
+      }
+
+      colorPicker.addEventListener('input', (e) => applyColorHex(e.target.value));
+      presetBtns.forEach(btn => {
+        btn.addEventListener('click', () => applyColorHex(btn.dataset.color));
+      });
+
+      sliderIntensity.addEventListener('input', (e) => {
+        state.lightIntensity = parseFloat(e.target.value);
+        document.getElementById('val-intensity').textContent = state.lightIntensity.toFixed(2);
+      });
+
+      sliderParticles.addEventListener('input', (e) => {
+        state.particleCount = parseInt(e.target.value, 10);
+        document.getElementById('val-particles').textContent = state.particleCount;
+      });
+
+      sliderFresnel.addEventListener('input', (e) => {
+        state.fresnelPower = parseFloat(e.target.value);
+        document.getElementById('val-fresnel').textContent = state.fresnelPower.toFixed(2);
+      });
+
+      checkWireframe.addEventListener('change', (e) => {
+        state.wireframe = e.target.checked;
+      });
+
+      checkAutoRotate.addEventListener('change', (e) => {
+        state.autoRotate = e.target.checked;
+      });
+
+      btnResetCam.addEventListener('click', () => {
+        state.targetYaw = 0.55;
+        state.targetPitch = 0.34;
+        state.targetDist = 6.2;
+      });
+
+      let panelOpen = true;
+      togglePanelBtn.addEventListener('click', () => {
+        panelOpen = !panelOpen;
+        controlPanel.classList.toggle('opacity-0', !panelOpen);
+        controlPanel.classList.toggle('pointer-events-none', !panelOpen);
+        controlPanel.classList.toggle('translate-x-4', !panelOpen);
+      });
+
+      // 행렬 및 벡터 사전 할당 (가비지 컬렉션 방지)
+      const projMatrix = Mat4.create();
+      const viewMatrix = Mat4.create();
+      const modelMatrix = Mat4.create();
+      const identityMatrix = Mat4.create();
+      const cameraPos = Vec3.create(0, 2, 6);
+      const targetPos = Vec3.create(0, -0.05, 0);
+      const upVec = Vec3.create(0, 1, 0);
+      const dirLightDir = Vec3.normalize(Vec3.create(), Vec3.create(0.65, 1.0, 0.55));
+      const dirLightColor = Vec3.create(0.85, 0.90, 1.0);
+      const pointLightPos = Vec3.create(0, 0.25, 0);
+
+      // HUD 카운터 변수
+      const hudFps = document.getElementById('hud-fps');
+      const hudVerts = document.getElementById('hud-verts');
+      const hudDraws = document.getElementById('hud-draws');
+      let frameCount = 0;
+      let lastFpsTime = performance.now();
+
+      /**
+       * ==========================================================================
+       * 6. 실시간 렌더링 루프 (requestAnimationFrame)
+       * ==========================================================================
+       */
+      function render(nowMs) {
+        const timeSec = nowMs * 0.001;
+        let drawCalls = 0;
+        let renderedVerts = 0;
+
+        // 자동 공전 및 카메라 감쇠 보간 (Damping)
+        if (state.autoRotate && !state.isDragging) {
+          state.targetYaw += 0.0038;
+        }
+        state.camYaw += (state.targetYaw - state.camYaw) * 0.12;
+        state.camPitch += (state.targetPitch - state.camPitch) * 0.12;
+        state.camDist += (state.targetDist - state.camDist) * 0.12;
+
+        // 구면 좌표계 -> 직교 좌표계 카메라 위치 변환
+        const cosPitch = Math.cos(state.camPitch);
+        cameraPos[0] = state.camDist * cosPitch * Math.sin(state.camYaw);
+        cameraPos[1] = state.camDist * Math.sin(state.camPitch);
+        cameraPos[2] = state.camDist * cosPitch * Math.cos(state.camYaw);
+
+        const aspect = canvas.width / Math.max(canvas.height, 1);
+        Mat4.perspective(projMatrix, (45 * Math.PI) / 180, aspect, 0.1, 50.0);
+        Mat4.lookAt(viewMatrix, cameraPos, targetPos, upVec);
+
+        // 내부 발광 크리스탈 부유(Bobbing) 위치 업데이트
+        const floatY = 0.22 + Math.sin(timeSec * 2.1) * 0.11;
+        pointLightPos[0] = 0.0;
+        pointLightPos[1] = floatY;
+        pointLightPos[2] = 0.0;
+
+        // 프레임 버퍼 초기화
+        gl.clearColor(0.02, 0.032, 0.068, 1.0);
+        gl.clearDepth(1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+        // ----------------------------------------------------------------------
+        // PASS 1: 불투명 오브젝트 렌더링 (지형 & 메인·서브 크리스탈)
+        // ----------------------------------------------------------------------
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(gl.BACK);
+
+        gl.useProgram(mainProg);
+        gl.uniformMatrix4fv(uMain.view, false, viewMatrix);
+        gl.uniformMatrix4fv(uMain.projection, false, projMatrix);
+        gl.uniform3fv(uMain.cameraPos, cameraPos);
+        gl.uniform3fv(uMain.dirLightDir, dirLightDir);
+        gl.uniform3fv(uMain.dirLightColor, dirLightColor);
+        gl.uniform3fv(uMain.pointLightPos, pointLightPos);
+        gl.uniform3fv(uMain.pointColor, state.pointColor);
+        gl.uniform1f(uMain.lightIntensity, state.lightIntensity);
+
+        // 1-A. 테라리움 내부 절차적 지형
+        Mat4.identity(modelMatrix);
+        gl.uniformMatrix4fv(uMain.model, false, modelMatrix);
+        gl.uniform1f(uMain.emissiveBoost, 0.0);
+        gl.bindVertexArray(terrainVAO);
+        gl.drawArrays(gl.TRIANGLES, 0, terrainGeo.vertexCount);
+        drawCalls++;
+        renderedVerts += terrainGeo.vertexCount;
+
+        // 1-B. 중앙 부유 메인 크리스탈 (자전 및 상하 부유)
+        Mat4.identity(modelMatrix);
+        Mat4.translate(modelMatrix, modelMatrix, [0, floatY, 0]);
+        Mat4.rotateY(modelMatrix, modelMatrix, timeSec * 0.85);
+        Mat4.rotateX(modelMatrix, modelMatrix, Math.sin(timeSec * 1.1) * 0.12);
+        gl.uniformMatrix4fv(uMain.model, false, modelMatrix);
+        gl.uniform1f(uMain.emissiveBoost, 0.55 * state.lightIntensity);
+        gl.bindVertexArray(crystalVAO);
+        gl.drawArrays(gl.TRIANGLES, 0, crystalGeo.vertexCount);
+        drawCalls++;
+        renderedVerts += crystalGeo.vertexCount;
+
+        // 1-C. 위성 소형 크리스탈 3개 공전 렌더링
+        gl.bindVertexArray(subCrystalVAO);
+        for (let i = 0; i < 3; i++) {
+          const orbitAngle = timeSec * 0.7 + (i * Math.PI * 2) / 3;
+          const orbitR = 0.78;
+          const sx = Math.cos(orbitAngle) * orbitR;
+          const sz = Math.sin(orbitAngle) * orbitR;
+          const sy = floatY - 0.12 + Math.sin(timeSec * 2.6 + i * 2.1) * 0.08;
+
+          Mat4.identity(modelMatrix);
+          Mat4.translate(modelMatrix, modelMatrix, [sx, sy, sz]);
+          Mat4.rotateY(modelMatrix, modelMatrix, -orbitAngle * 2.0);
+          Mat4.rotateX(modelMatrix, modelMatrix, 0.25);
+          gl.uniformMatrix4fv(uMain.model, false, modelMatrix);
+          gl.uniform1f(uMain.emissiveBoost, 0.35 * state.lightIntensity);
+          gl.drawArrays(gl.TRIANGLES, 0, smallCrystalGeo.vertexCount);
+          drawCalls++;
+          renderedVerts += smallCrystalGeo.vertexCount;
+        }
+
+        // 와이어프레임 검사 모드 활성화 시 내부 지형/결정체 와이어프레임 오버레이
+        if (state.wireframe) {
+          gl.useProgram(lineProg);
+          gl.uniformMatrix4fv(uLine.view, false, viewMatrix);
+          gl.uniformMatrix4fv(uLine.projection, false, projMatrix);
+          gl.uniform4f(uLine.lineColor, 0.22, 0.85, 0.98, 0.45);
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+          gl.uniformMatrix4fv(uLine.model, false, identityMatrix);
+          gl.bindVertexArray(terrainLineVAO);
+          gl.drawArrays(gl.LINES, 0, terrainGeo.lineVertexCount);
+          drawCalls++;
+          renderedVerts += terrainGeo.lineVertexCount;
+
+          Mat4.identity(modelMatrix);
+          Mat4.translate(modelMatrix, modelMatrix, [0, floatY, 0]);
+          Mat4.rotateY(modelMatrix, modelMatrix, timeSec * 0.85);
+          Mat4.rotateX(modelMatrix, modelMatrix, Math.sin(timeSec * 1.1) * 0.12);
+          gl.uniformMatrix4fv(uLine.model, false, modelMatrix);
+          gl.bindVertexArray(crystalLineVAO);
+          gl.drawArrays(gl.LINES, 0, crystalGeo.lineVertexCount);
+          drawCalls++;
+          renderedVerts += crystalGeo.lineVertexCount;
+        }
+
+        // ----------------------------------------------------------------------
+        // PASS 2: 부유하는 홀로그램 파티클 렌더링 (Additive Blending)
+        // ----------------------------------------------------------------------
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.depthMask(false); // 파티클끼리 깊이 버퍼를 가리지 않도록 설정
+
+        gl.useProgram(particleProg);
+        gl.uniformMatrix4fv(uParticle.view, false, viewMatrix);
+        gl.uniformMatrix4fv(uParticle.projection, false, projMatrix);
+        gl.uniform1f(uParticle.time, timeSec);
+        gl.uniform1f(uParticle.pixelRatio, state.pixelRatio);
+        gl.uniform3fv(uParticle.pointColor, state.pointColor);
+        gl.uniform1f(uParticle.lightIntensity, state.lightIntensity);
+
+        gl.bindVertexArray(particleVAO);
+        gl.drawArrays(gl.POINTS, 0, state.particleCount);
+        drawCalls++;
+        renderedVerts += state.particleCount;
+
+        // ----------------------------------------------------------------------
+        // PASS 3: 반투명 유리 케이스 렌더링 (Back-to-Front 2-Pass Cull + Fresnel)
+        // ----------------------------------------------------------------------
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(glassProg);
+        gl.uniformMatrix4fv(uGlass.model, false, identityMatrix);
+        gl.uniformMatrix4fv(uGlass.view, false, viewMatrix);
+        gl.uniformMatrix4fv(uGlass.projection, false, projMatrix);
+        gl.uniform3fv(uGlass.cameraPos, cameraPos);
+        gl.uniform3fv(uGlass.dirLightDir, dirLightDir);
+        gl.uniform3fv(uGlass.pointLightPos, pointLightPos);
+        gl.uniform3fv(uGlass.pointColor, state.pointColor);
+        gl.uniform1f(uGlass.lightIntensity, state.lightIntensity);
+        gl.uniform1f(uGlass.fresnelPower, state.fresnelPower);
+
+        gl.bindVertexArray(glassVAO);
+
+        // 3-A. 유리 뒷면(Back Faces) 먼저 렌더링
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(gl.FRONT);
+        gl.uniform1f(uGlass.faceFlip, -1.0);
+        gl.drawArrays(gl.TRIANGLES, 0, glassGeo.vertexCount);
+        drawCalls++;
+        renderedVerts += glassGeo.vertexCount;
+
+        // 3-B. 유리 앞면(Front Faces) 렌더링
+        gl.cullFace(gl.BACK);
+        gl.uniform1f(uGlass.faceFlip, 1.0);
+        gl.drawArrays(gl.TRIANGLES, 0, glassGeo.vertexCount);
+        drawCalls++;
+        renderedVerts += glassGeo.vertexCount;
+
+        // ----------------------------------------------------------------------
+        // PASS 4: 다면체 유리 프레임 엣지 라인 (선명한 기하 구조 강조)
+        // ----------------------------------------------------------------------
+        gl.useProgram(lineProg);
+        gl.uniformMatrix4fv(uLine.model, false, identityMatrix);
+        gl.uniformMatrix4fv(uLine.view, false, viewMatrix);
+        gl.uniformMatrix4fv(uLine.projection, false, projMatrix);
+
+        const edgeAlpha = state.wireframe ? 0.85 : 0.32;
+        gl.uniform4f(
+          uLine.lineColor,
+          0.45 + state.pointColor[0] * 0.45,
+          0.65 + state.pointColor[1] * 0.35,
+          0.85 + state.pointColor[2] * 0.15,
+          edgeAlpha
+        );
+        gl.bindVertexArray(glassLineVAO);
+        gl.drawArrays(gl.LINES, 0, glassGeo.lineVertexCount);
+        drawCalls++;
+        renderedVerts += glassGeo.lineVertexCount;
+
+        // 상태 복구
+        gl.depthMask(true);
+        gl.bindVertexArray(null);
+
+        // FPS 및 파이프라인 통계 업데이트 (0.4초 주기)
+        frameCount++;
+        if (nowMs - lastFpsTime >= 400) {
+          const fps = Math.round((frameCount * 1000) / (nowMs - lastFpsTime));
+          hudFps.textContent = fps;
+          hudVerts.textContent = renderedVerts.toLocaleString();
+          hudDraws.textContent = drawCalls;
+          frameCount = 0;
+          lastFpsTime = nowMs;
+        }
+
+        requestAnimationFrame(render);
+      }
+
+      // 윈도우 로드 완료 후 애니메이션 루프 시작
+      requestAnimationFrame(render);
+    });
+  </script>
+</body>
+</html>
